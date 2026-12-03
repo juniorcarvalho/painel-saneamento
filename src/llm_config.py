@@ -21,6 +21,17 @@ def resolver_modelo(modelo=None):
     path = Path(os.getenv('SANEAMENTO_LLM_PATH', str(padrao_path)))
     return identificador, revisao, path
 
+TIPOS_NUMERICOS = ('bfloat16', 'float32')
+
+
+def tipo_numerico():
+    """Precisão dos pesos na CPU: bfloat16 (padrão, ~1,6 GB de RAM) ou float32 (~2,7 GB, pico de ~4,1 GB na carga)."""
+    valor = os.getenv('SANEAMENTO_LLM_DTYPE', 'bfloat16').strip().lower()
+    if valor not in TIPOS_NUMERICOS:
+        raise ValueError(f'SANEAMENTO_LLM_DTYPE deve ser um de: {", ".join(TIPOS_NUMERICOS)}.')
+    return valor
+
+
 def opcao(nome, padrao, minimo, maximo):
     valor = int(os.getenv(nome, str(padrao)))
     if not minimo <= valor <= maximo:

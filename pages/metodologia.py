@@ -15,6 +15,7 @@ st.markdown(
     "- [SNIS](https://www.gov.br/cidades/pt-br/acesso-a-informacao/acoes-e-programas/saneamento/snis): fonte oficial dos indicadores.\n"
     "- [Base dos Dados](https://basedosdados.org/dataset/2a543ad8-3cdb-4047-9498-efe7fb8ed697?table=df7cf198-4889-4baf-bb77-4e0e28eb90ca): distribuição do CSV municipal utilizado.\n"
     "- [Wikipédia](https://pt.wikipedia.org/wiki/Lista_de_munic%C3%ADpios_do_Brasil): referência contextual de municípios, UF e estado, sem participação no score.\n"
+    "- [IBGE Localidades](https://servicodados.ibge.gov.br/api/docs/localidades): total de municípios por UF, coletado offline (`make ibge`). No Painel ESG, a representatividade é a razão entre os municípios que informaram ao SNIS dados urbanos válidos no ano e esse total; indica quanto da UF sustenta o indicador e não altera o score.\n"
     "- [IBGE SIDRA](https://sidra.ibge.gov.br/): integração demográfica opcional, fora do processamento principal do CSV.\n"
     "- [ODS 6 da ONU](https://brasil.un.org/pt-br/sdgs/6): contexto e metas do projeto."
 )

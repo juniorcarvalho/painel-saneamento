@@ -9,7 +9,7 @@ API_PORT ?= 8000
 WEB_HOST ?= 127.0.0.1
 WEB_PORT ?= 8501
 
-.PHONY: help setup dev up api web prepare-data data scrape
+.PHONY: help setup dev up api web prepare-data data scrape ibge
 
 help:
 	@echo "make dev    Prepara o ambiente e inicia API + Streamlit (Ctrl+C encerra ambos)"
@@ -18,6 +18,7 @@ help:
 	@echo "make web    Inicia somente o Streamlit; requer a API em execução"
 	@echo "make data   Regenera o cache oficial a partir do CSV municipal local"
 	@echo "make scrape Coleta a referência completa de municípios na Wikipédia"
+	@echo "make ibge   Atualiza a contagem de municípios por UF (API IBGE Localidades)"
 	@echo "Configuração: make dev API_PORT=8001 WEB_PORT=8502"
 
 $(ENV_PYTHON):
@@ -54,6 +55,9 @@ data: setup
 
 scrape: setup
 	SCRAPE_MUNICIPIOS=1 "$(ENV_PYTHON)" src/data_access.py
+
+ibge: setup
+	IBGE_MUNICIPIOS=1 "$(ENV_PYTHON)" src/data_access.py
 
 .PHONY: download-model test
 download-model: setup

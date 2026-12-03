@@ -17,7 +17,7 @@ from transformers import (
     StoppingCriteriaList,
 )
 
-from src.llm_config import MODELO, PADRAO_PATH, REVISAO, opcao, resolver_modelo
+from src.llm_config import MODELO, PADRAO_PATH, REVISAO, opcao, resolver_modelo, tipo_numerico
 
 
 class Indisponivel(RuntimeError):
@@ -50,6 +50,7 @@ class ServicoResumoLocal:
             self.path = Path(path) if path is not None else padrao_path
         self.timeout = opcao("SANEAMENTO_LLM_TIMEOUT_SECONDS", 120, 1, 3600)
         self.max_tokens = opcao("SANEAMENTO_LLM_MAX_INPUT_TOKENS", 2048, 128, 8192)
+        self.dtype = getattr(torch, tipo_numerico())
         self.lock = Lock()
         self.model = self.tokenizer = None
 
@@ -65,7 +66,7 @@ class ServicoResumoLocal:
             self.path,
             local_files_only=True,
             trust_remote_code=False,
-            torch_dtype=torch.float32,
+            dtype=self.dtype,
         ).to("cpu").eval()
 
     def resumir(self, texto):

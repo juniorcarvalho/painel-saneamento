@@ -22,7 +22,8 @@ não verificada automaticamente.
 
 Ambiente validado: Python 3.14.2, torch 2.10.0+cpu, Transformers 4.57.6,
 huggingface_hub 0.36.2, Pydantic 2.12.5, Linux x86_64 (7,6 GiB de RAM, 2,0 GiB de swap). Instalação das wheels
-e testes realizados neste ambiente. Inferência em CPU FP32, até 256 tokens
+e testes realizados neste ambiente. Inferência em CPU (FP32 até 03/12/2026;
+BF16 desde então, ver "Precisão e hospedagem"), até 256 tokens
 novos, amostragem com temperature=0.7, top_p=0.8 e top_k=20.
 O script de avaliação usa seed 42 e quatro threads, sem prometer reprodução
 idêntica entre ambientes. A aplicação não fixa a seed de cada requisição.
@@ -33,6 +34,26 @@ permanece disponível. Consulte README para opções e exemplo HTTP.
 O limite de tokens considera todo o prompt, sem truncamento silencioso.
 O prazo é cooperativo entre passos: operações nativas podem ultrapassá-lo.
 A trava permanece adquirida até o término real, inclusive após timeout do cliente.
+
+## Precisão e hospedagem (03/12/2026)
+
+Para hospedar a demonstração em uma VPS de 2 vCPUs e 4 GB de RAM, a API passou
+a carregar os pesos em `bfloat16` por padrão. A variável
+`SANEAMENTO_LLM_DTYPE=float32` restaura o comportamento anterior. Medição do
+`Qwen3-0.6B` neste host, com `torch.set_num_threads(2)`:
+
+| Precisão | RSS estável | Pico na carga | Resumo (amostragem, 256 tokens no máx.) |
+| --- | --- | --- | --- |
+| `float32` | 2,7 GB | 4,1 GB | ~6,5 s |
+| `bfloat16` | 1,6 GB | 1,6 GB | ~8–10 s |
+
+Com decodificação gulosa, as duas precisões produziram o mesmo resumo,
+palavra por palavra, para o primeiro texto de
+`tests/fixtures/textos_saneamento.json`, em ~5,4 s cada. Em `float32`, o pico
+de carga sozinho esgotaria uma VPS de 4 GB, já que API, Streamlit e sistema
+operacional dividem a memória. Em CPUs sem instruções nativas de bf16, a
+geração pode ficar mais lenta; nesse caso, compare com `float32` na própria
+máquina.
 
 ## Verificações
 

@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import json
 from threading import Event
 
 import pytest
@@ -106,3 +107,22 @@ def test_catalogo_e_resolucao_de_modelos(monkeypatch, tmp_path):
 
     with pytest.raises(ValueError, match='Modelo não suportado'):
         resolver_modelo('Modelo/Inexistente')
+
+
+def test_tipo_numerico_padrao_e_configuravel(monkeypatch, tmp_path):
+    monkeypatch.delenv('SANEAMENTO_LLM_DTYPE', raising=False)
+    assert ServicoResumoLocal().dtype == torch.bfloat16
+    monkeypatch.setenv('SANEAMENTO_LLM_DTYPE', 'Float32')
+    servico = ServicoResumoLocal(path=tmp_path)
+    assert servico.dtype == torch.float32
+
+    chamadas = []
+    (tmp_path / 'manifesto.json').write_text(json.dumps({'modelo': servico.modelo, 'revisao': servico.revisao}))
+    monkeypatch.setattr(llm_service.AutoTokenizer, 'from_pretrained', lambda *a, **k: Tokenizer())
+    monkeypatch.setattr(llm_service.AutoModelForCausalLM, 'from_pretrained', lambda *a, **k: chamadas.append(k) or torch.nn.Linear(1, 1))
+    servico.carregar()
+    assert chamadas[0]['dtype'] == torch.float32
+
+    monkeypatch.setenv('SANEAMENTO_LLM_DTYPE', 'float16')
+    with pytest.raises(ValueError, match='SANEAMENTO_LLM_DTYPE'):
+        ServicoResumoLocal()

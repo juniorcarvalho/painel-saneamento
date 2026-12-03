@@ -23,8 +23,8 @@ from src.llm_service import (
     TempoExcedido,
 )
 from src.api_data_access import adicionar_dados_complementares, carregar_dados_complementares, montar_registros
-from src.data_access import carregar_dados_processados
-from src.data_processing import normalizar_registros
+from src.data_access import carregar_dados_processados, carregar_municipios_ibge
+from src.data_processing import calcular_representatividade, normalizar_registros
 
 logger = logging.getLogger(__name__)
 Regiao = Literal["Norte", "Nordeste", "Sudeste", "Sul", "Centro-Oeste"]
@@ -59,6 +59,21 @@ class RegistroSaida(RegistroEntrada):
 class DadosResposta(BaseModel):
     fontes: list[str]
     registros: list[RegistroSaida]
+
+
+class RepresentatividadeItem(BaseModel):
+    Sigla: str
+    Regiao: str
+    Municipios_Informantes: int
+    Municipios_IBGE: int
+    Representatividade: float
+
+
+class RepresentatividadeResposta(BaseModel):
+    ano: int
+    fonte_ibge: str
+    coletado_em: str | None = None
+    itens: list[RepresentatividadeItem]
 
 
 @asynccontextmanager
@@ -115,6 +130,48 @@ def consultar_dados(
         raise HTTPException(500, "Não foi possível ler os arquivos de dados; verifique formato e permissões.") from exc
     resposta.registros = [item for item in resposta.registros if (ano is None or item.Ano == ano) and (regiao is None or item.Regiao == regiao)]
     return resposta
+
+
+@app.get(
+    "/representatividade",
+    response_model=RepresentatividadeResposta,
+    responses={
+        404: {"description": "Ano sem municípios informantes"},
+        503: {"description": "Cache oficial ou contagem do IBGE ausente"},
+        500: {"description": "Falha de leitura ou formato inválido"},
+    },
+)
+def consultar_representatividade(ano: Annotated[int | None, Query(ge=1, le=9999)] = None):
+    """Compara municípios informantes do SNIS com o total de municípios do IBGE por UF."""
+    try:
+        cache = carregar_dados_processados()
+        informantes = cache.get("municipios_informantes")
+        if informantes is None:
+            raise FileNotFoundError("Cache sem 'municipios_informantes'.")
+        ibge = carregar_municipios_ibge()
+        if not isinstance(informantes, list):
+            raise ValueError("'municipios_informantes' deve ser uma lista.")
+        anos = {item["Ano"] for item in informantes}
+        if ano is None:
+            if not anos:
+                raise HTTPException(404, "Nenhum ano com municípios informantes no cache.")
+            ano = max(anos)
+        if ano not in anos:
+            raise HTTPException(404, f"Sem municípios informantes do SNIS em {ano}.")
+        itens = calcular_representatividade(informantes, ibge["municipios_por_uf"], ano)
+        return RepresentatividadeResposta(
+            ano=ano,
+            fonte_ibge=str(ibge.get("fonte", "IBGE Localidades")),
+            coletado_em=ibge.get("coletado_em"),
+            itens=itens,
+        )
+    except HTTPException:
+        raise
+    except FileNotFoundError as exc:
+        raise HTTPException(503, "Dados de representatividade ausentes. Execute make data e make ibge.") from exc
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        logger.exception("Falha ao ler dados de representatividade")
+        raise HTTPException(500, "Não foi possível ler os arquivos de representatividade; verifique formato e permissões.") from exc
 
 
 @app.post("/dados", status_code=201, response_model=DadosResposta, responses={500: {"description": "Falha de leitura ou gravação complementar"}})

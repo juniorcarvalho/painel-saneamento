@@ -37,7 +37,12 @@ essa base municipal em indicadores estaduais comparáveis e exportáveis.
   a uma API FastAPI local.
 - Consultar indicadores oficiais e complementares por ano e região.
 - Importar CSV via POST, com persistência complementar e proveniência explícita.
-- Documentar a preparação futura de fontes textuais para LLMs.
+- Resumir textos de saneamento fornecidos pelo usuário com o modelo local
+  Qwen3-0.6B (TP4).
+- Oferecer um agente de decisão (Groq, `openai/gpt-oss-20b`) que usa
+  ferramentas determinísticas sobre o cache SNIS e redige recomendações (TP5).
+- Medir a representatividade dos dados por UF, comparando os municípios que
+  informaram ao SNIS com o total de municípios do IBGE (API Localidades).
 - Permitir filtros por ano, região e critério de ordenação.
 - Exibir métricas, ranking, gráfico comparativo, tabela e download dos dados.
 - Calcular uma prioridade determinística com base nos déficits de água e
@@ -49,9 +54,12 @@ essa base municipal em indicadores estaduais comparáveis e exportáveis.
 - Análise municipal detalhada no dashboard final.
 - Análise de bairros ou localidades específicas.
 - Cobertura total não urbana; o foco é exclusivamente urbano.
-- Uso de LLM, provedor de IA ou recomendações geradas automaticamente.
+- LLM alterar ou recalcular o score de prioridade; recomendações sem os dados
+  das ferramentas exibidos.
 - Variáveis socioeconômicas, como PIB, IDH ou renda, no score atual.
-- Coleta de dados em tempo real durante a navegação do painel.
+- Coleta de dados em tempo real durante a navegação do painel. As coletas
+  (Wikipédia e IBGE) são comandos explícitos e offline; a API e o painel só
+  leem arquivos locais.
 - Implementação de transações financeiras ou contratos.
 - Hospedagem em nuvem como requisito da versão atual.
 
@@ -60,15 +68,26 @@ apresentação final são feitos por UF e ano.
 
 # 4. Dados e Pipeline
 
+O SNIS entra no projeto por **download manual do CSV municipal na
+[Base dos Dados](https://basedosdados.org/dataset/2a543ad8-3cdb-4047-9498-efe7fb8ed697?table=df7cf198-4889-4baf-bb77-4e0e28eb90ca)**,
+salvo em `data/br_mdr_snis_municipio_agua_esgoto.csv` e processado por
+`make data` (`processar_csv_local`). Não há coleta automática do SNIS:
+`coletar_dados_snis` e `SNIS_API_URL` são alternativas opcionais, fora do
+fluxo principal. A contagem de municípios por UF vem da API de Localidades do
+IBGE, por um comando explícito (`make ibge`), e fica versionada em
+`data/ibge_municipios_por_uf.json`.
+
 O pipeline é dividido entre:
 
-- `src/data_access.py`: leitura do CSV, atualização do cache e suporte
-  opcional a fontes via API.
+- `src/data_access.py`: leitura do CSV, atualização do cache, coleta de
+  municípios do IBGE (`coletar_municipios_ibge`), scraping da Wikipédia e
+  suporte opcional a fontes via API.
 - `src/data_processing.py`: conversão numérica, agregação urbana, associação
   regional e cálculo dos indicadores.
 - `src/api_data_access.py`: arquivo complementar separado, importação datada e
   substituição atômica.
-- `src/api.py`: GET/POST `/dados`, contratos e validação com FastAPI.
+- `src/api.py`: GET/POST `/dados`, `GET /representatividade`, resumo e
+  agente, com contratos e validação em FastAPI.
 - `src/api_client.py`: cliente HTTP e configuração por `SANEAMENTO_API_URL`.
 - `app.py` e `pages/`: navegação Streamlit, exploração, consulta/importação e
   metodologia/fontes; funções compartilhadas em `src/ui_helpers.py`.
@@ -210,7 +229,8 @@ municipais atuais são tabulares e não sustentam resumo, sentimento ou Q&A.
 Uma próxima etapa deverá selecionar documentos de saneamento, registrar fonte,
 data e licença, segmentar os textos e relacioná-los a UF/ano. Respostas futuras
 precisarão de avaliação de fidelidade e citações. Este TP3 apenas documenta
-essa evolução, mantendo inferência e recomendações automáticas fora do escopo.
+essa evolução, mantendo inferência e recomendações automáticas fora do escopo
+naquele momento; o TP4 (resumo local) e o TP5 (agente) as implementaram.
 
 Os riscos adicionais são indisponibilidade da API local, arquivos
 complementares corrompidos e sobreposição de lotes. As mitigações são mensagens

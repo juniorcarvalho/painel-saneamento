@@ -237,3 +237,61 @@ def calcular_prioridade(registros: list[dict[str, Any]]) -> list[dict[str, Any]]
             item["UF"],
         ),
     )
+
+
+def contar_municipios_informantes(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Conta, por ano e UF, os municípios distintos com denominadores urbanos válidos.
+
+    Um município é informante quando ``populacao_urbana_residente_agua`` e
+    ``populacao_urbana_residente_esgoto`` são números maiores que zero, com a
+    mesma conversão usada em ``consolidar_dados_urbanos``.
+    """
+
+    grupos: dict[tuple[int, str], set[str]] = {}
+    for row in rows:
+        try:
+            ano = int(row["ano"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        sigla = str(row.get("sigla_uf") or "").strip().upper()
+        municipio = str(row.get("id_municipio") or "").strip()
+        if not sigla or not municipio:
+            continue
+        agua = _optional_float(row.get("populacao_urbana_residente_agua"))
+        esgoto = _optional_float(row.get("populacao_urbana_residente_esgoto"))
+        if agua is None or esgoto is None or agua <= 0 or esgoto <= 0:
+            continue
+        grupos.setdefault((ano, sigla), set()).add(municipio)
+    return [
+        {"Ano": ano, "Sigla": sigla, "Municipios_Informantes": len(ids)}
+        for (ano, sigla), ids in sorted(grupos.items())
+    ]
+
+
+def calcular_representatividade(
+    informantes: list[dict[str, Any]], municipios_ibge: dict[str, int], ano: int
+) -> list[dict[str, Any]]:
+    """Compara informantes do SNIS no ano com o total de municípios do IBGE por UF.
+
+    UFs ausentes no IBGE são omitidas; o percentual é limitado a 100.
+    """
+
+    resultado = []
+    for item in informantes:
+        if item["Ano"] != ano:
+            continue
+        sigla = item["Sigla"]
+        total = municipios_ibge.get(sigla)
+        if not total:
+            continue
+        percentual = min(100.0, item["Municipios_Informantes"] / total * 100)
+        resultado.append(
+            {
+                "Sigla": sigla,
+                "Regiao": REGIAO_POR_UF.get(sigla, "Não informada"),
+                "Municipios_Informantes": item["Municipios_Informantes"],
+                "Municipios_IBGE": total,
+                "Representatividade": round(percentual, 1),
+            }
+        )
+    return sorted(resultado, key=lambda item: item["Sigla"])

@@ -26,3 +26,19 @@ SCRAPE_MUNICIPIOS=1 python src/data_access.py
 
 A execução não substitui esta amostra. Caso o recorte seja atualizado
 futuramente, revise os registros, a proveniência e a data documentada.
+
+# Contagem de municípios do IBGE
+
+`ibge_municipios_por_uf.json` traz o total de municípios de cada uma das 27
+UFs, contado a partir da
+[API de Localidades do IBGE](https://servicodados.ibge.gov.br/api/v1/localidades/municipios?view=nivelado).
+
+- Formato: JSON UTF-8 com `fonte`, `url`, `coletado_em` (UTC) e
+  `municipios_por_uf`.
+- Coleta: 03/12/2026, 5.571 municípios. Atualize com `make ibge`
+  (`IBGE_MUNICIPIOS=1 python src/data_access.py`).
+- Finalidade: denominador da representatividade IBGE × SNIS no Painel ESG.
+  O arquivo é versionado para que o painel funcione sem rede.
+- Limitações: é a divisão territorial atual, aplicada também aos anos
+  anteriores do SNIS, em que o número de municípios podia ser diferente. Não
+  participa do score.

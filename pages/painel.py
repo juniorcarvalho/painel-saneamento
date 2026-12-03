@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import streamlit as st
 
-from src.api_client import APIError, perguntar_agente
+from src.api_client import APIError, consultar_representatividade, perguntar_agente
 from src.ui_helpers import carregar_registros, renderizar_passos
 
 META_AGUA, META_ESGOTO = 99.0, 90.0
@@ -28,7 +28,7 @@ st.subheader("Ciclo de Ciência de Dados")
 etapas = st.columns(4)
 with etapas[0]:
     st.markdown("**1. Coleta**")
-    st.caption("SNIS/Base dos Dados, Wikipédia (scraping) e IBGE")
+    st.caption("SNIS (CSV Base dos Dados), Wikipédia (scraping) e IBGE (API Localidades)")
     st.page_link("pages/metodologia.py", label=f"{len(fontes)} fonte(s) oficiais")
 with etapas[1]:
     st.markdown("**2. Processamento**")
@@ -62,6 +62,34 @@ with graf1:
 with graf2:
     st.subheader(f"Top 5 de prioridade em {ano}")
     st.bar_chart([{"UF": i["Sigla"], "Score": i["Score_Prioridade"]} for i in do_ano[:5]], x="UF", y="Score")
+
+st.subheader("Representatividade dos dados (IBGE × SNIS)")
+try:
+    representatividade = consultar_representatividade(ano)
+except APIError as exc:
+    st.info(f"Representatividade indisponível ({exc}). Gere os arquivos com `make data` e `make ibge`.")
+else:
+    itens = representatividade["itens"]
+    if itens:
+        informantes = sum(i["Municipios_Informantes"] for i in itens)
+        total_ibge = sum(i["Municipios_IBGE"] for i in itens)
+        st.metric(
+            f"Municípios que informaram ao SNIS ({representatividade['ano']})",
+            f"{informantes:,} de {total_ibge:,} ({informantes / total_ibge * 100:.1f}%)".replace(",", "."),
+        )
+        st.bar_chart(
+            sorted(({"UF": i["Sigla"], "Representatividade (%)": i["Representatividade"]} for i in itens), key=lambda i: i["Representatividade (%)"]),
+            x="UF",
+            y="Representatividade (%)",
+            sort=False,
+        )
+    else:
+        st.info("Nenhuma UF com municípios informantes neste ano.")
+    st.caption(
+        f"Fonte: {representatividade['fonte_ibge']}, coletado em {representatividade.get('coletado_em') or 'data não informada'}. "
+        "Informante = município com população urbana residente de água e de esgoto válida no SNIS. "
+        "A contagem do IBGE é a atual e é aplicada a todos os anos; a representatividade não altera o score."
+    )
 
 st.subheader("Recomendações com IA")
 if st.button("Gerar recomendações com IA"):
