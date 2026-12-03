@@ -52,6 +52,13 @@ def consultar_dados(ano=None, regiao=None):
     return _validar_dados(_requisicao("GET", filtros={"ano": ano, "regiao": regiao}))
 
 
+def consultar_representatividade(ano=None):
+    payload = _requisicao("GET", filtros={"ano": ano}, caminho="/representatividade")
+    if not isinstance(payload, dict) or not isinstance(payload.get("itens"), list) or not isinstance(payload.get("ano"), int):
+        raise APIError("Resposta de representatividade fora do contrato.")
+    return payload
+
+
 def enviar_dados(registros):
     return _validar_dados(_requisicao("POST", registros=registros))
 

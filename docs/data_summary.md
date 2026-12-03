@@ -9,7 +9,8 @@ Informações sobre Saneamento (SNIS):
 data/br_mdr_snis_municipio_agua_esgoto.csv
 ```
 
-O arquivo foi obtido a partir do dataset disponibilizado no Base dos Dados:
+O arquivo é baixado manualmente do dataset disponibilizado no Base dos Dados
+(não há coleta automática do SNIS):
 
 <https://basedosdados.org/dataset/2a543ad8-3cdb-4047-9498-efe7fb8ed697?table=df7cf198-4889-4baf-bb77-4e0e28eb90ca>
 
@@ -133,10 +134,17 @@ streamlit run app.py
 
 ## 7. Integrações opcionais
 
-`src/data_access.py` mantém funções genéricas para coleta via API do IBGE e de
-um endpoint SNIS configurado por `SNIS_API_URL`. Essas funções não fazem parte
-do fluxo principal atual, não substituem o processamento do CSV e exigem que
-as respostas estejam no formato tabular esperado pelo adaptador.
+`src/data_access.py` mantém funções genéricas para coleta via API do IBGE
+SIDRA (`coletar_dados_ibge_populacao`) e de um endpoint SNIS configurado por
+`SNIS_API_URL` (`coletar_dados_snis`). Essas funções continuam opcionais: não
+fazem parte do fluxo principal, não substituem o processamento do CSV e exigem
+que as respostas estejam no formato tabular esperado pelo adaptador.
+
+Já a coleta de municípios do IBGE (`coletar_municipios_ibge`, API de
+Localidades) **faz parte** do painel. Ela roda offline por `make ibge` e grava
+`data/ibge_municipios_por_uf.json` (versionado), com fonte, URL, data de coleta
+UTC e o total de municípios de cada uma das 27 UFs. O arquivo alimenta a
+representatividade descrita na seção 12.
 
 ## 8. Extração web de municípios
 
@@ -232,23 +240,28 @@ reimportação, são enviados apenas os sete campos de entrada. A referência
 municipal mantém `st.cache_data`, e as consultas de indicadores são renovadas
 a cada execução da página para refletir os lotes persistidos.
 
-## 11. Preparação para LLMs
+## 11. Uso de LLMs (histórico TP3 → TP5)
 
-Os dados atuais são tabulares e não contêm texto apropriado para resumo,
-análise de sentimento ou Q&A. A lista municipal é uma referência de nomes,
-sem conteúdo documental suficiente para essas tarefas.
+No TP3, esta seção apenas previa a preparação de uma fonte textual para LLMs,
+já que os indicadores do SNIS são tabulares e não sustentam resumo, sentimento
+ou Q&A. Essa previsão foi superada pelas entregas seguintes:
 
-Uma evolução futura exigirá relatórios ou documentos de saneamento com fonte,
-data, licença e contexto territorial registrados. Será necessário limpar e
-segmentar os textos, associá-los aos indicadores por UF/ano e avaliar respostas
-com citações e critérios de fidelidade. Este TP3 apresenta essa preparação na
-metodologia e não adiciona inferência, recomendações automáticas ou provedor.
-Beautiful Soup é mantido para a fonte HTML estática; Selenium só se justifica
-com uma fonte necessária que dependa de interação ou carregamento dinâmico.
+- **TP4 — resumo local.** A tarefa escolhida foi **resumo**. Os textos de
+  saneamento são fornecidos pelo usuário, com título e origem declarados. A
+  entrada é um texto de 50–8000 caracteres (até 2048 tokens de prompt e 256
+  tokens novos); a saída é um resumo gerado pelo Qwen3-0.6B via
+  `POST /processar_texto`, na página "Resumo com IA local". Textos e resumos
+  não são persistidos no servidor, e a fonte não é consultada automaticamente.
+  Detalhes em [`docs/llm_local.md`](llm_local.md).
+- **TP5 — agente de decisão.** Um agente ReAct (Groq, `openai/gpt-oss-20b`)
+  responde sobre os indicadores SNIS usando ferramentas determinísticas, via
+  `POST /agente`, nas páginas Painel ESG e Agente de decisão. Detalhes em
+  [`docs/agente.md`](agente.md).
 
-
-## TP4 — resumo local
-Textos de saneamento são fornecidos pelo usuário com título e origem declarados. Qwen3-0.6B gera resumos sem persistência de textos ou respostas no servidor. Limites padrão: 50–8000 caracteres, 2048 tokens de prompt e 256 tokens novos. A fonte não é consultada automaticamente. Os indicadores e o score determinístico permanecem independentes do resumo.
+Em ambos os casos, os indicadores e o score determinístico permanecem
+independentes do LLM. Beautiful Soup é mantido para a fonte HTML estática;
+Selenium só se justifica com uma fonte necessária que dependa de interação ou
+carregamento dinâmico.
 
 
 ## 12. TP5 — Ciclo completo dos dados até o insight
@@ -257,12 +270,30 @@ Textos de saneamento são fornecidos pelo usuário com título e origem declarad
 | --- | --- | --- | --- |
 | SNIS / Base dos Dados (CSV municipal) | `processar_csv_local` agrega por UF e ano, ponderando pela população | Score, ranking, ferramentas do agente, painel | Cobertura urbana; 2022 sem campos urbanos, logo o último ano válido é 2021 |
 | Wikipédia (Beautiful Soup) | Scraping opcional, com amostra no repositório | Referência na metodologia | Sem participação no score nem nas ferramentas |
+| IBGE Localidades (API) | `coletar_municipios_ibge` → `data/ibge_municipios_por_uf.json` (`make ibge`, versionado) | Painel ESG (representatividade) e `GET /representatividade` | Contagem atual de municípios aplicada aos anos anteriores do SNIS |
 | IBGE SIDRA (API) | Integração opcional (`consolidar_dados_api`) | Fora do pipeline principal | Opcional; depende de rede |
 | Importação complementar (`POST /dados`) | Lote persistido com `Origem` e `Importado_Em` | Exploração e `GET /dados`; **excluída** das ferramentas do agente (só `Origem == "oficial"`) | Pode repetir UF e ano |
 
-Fluxo: coleta → `processar_csv_local` → `dados_saneamento.json` →
-`calcular_prioridade` → `montar_registros` → ferramentas (`src/agent_tools.py`)
-→ agente (`src/agent_service.py`) → `POST /agente` → painel e página do agente.
+Fluxo: download manual do CSV SNIS (Base dos Dados) → `processar_csv_local` →
+`dados_saneamento.json` → `calcular_prioridade` → `montar_registros` →
+ferramentas (`src/agent_tools.py`) → agente (`src/agent_service.py`) →
+`POST /agente` → painel e página do agente.
+
+Ramo IBGE: API IBGE Localidades → `ibge_municipios_por_uf.json` →
+`GET /representatividade` → Painel ESG.
+
+### Representatividade IBGE × SNIS
+
+`processar_csv_local` também grava no cache a chave `municipios_informantes`:
+para cada ano e UF, o número de `id_municipio` distintos com
+`populacao_urbana_residente_agua` e `populacao_urbana_residente_esgoto` válidas
+e maiores que zero. A representatividade é `informantes / total IBGE × 100`,
+limitada a 100 e arredondada a uma casa. Em 2021, 2.787 dos 5.571 municípios
+(50,0%) informaram os dois denominadores. O de água tem cobertura quase
+completa (5.312 municípios), mas o de esgoto não; os menores percentuais estão
+em AM (8,1%), MA (8,8%) e PI (12,9%). O ranking dessas UFs, portanto, se
+apoia em uma parcela pequena dos municípios. A representatividade não altera
+o score.
 
 As ferramentas devolvem JSON com os números e `ERRO:` quando faltam dados; o
 LLM não os recalcula. Os 723 registros oficiais e o score determinístico

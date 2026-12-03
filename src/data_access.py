@@ -11,15 +11,27 @@ import os
 import csv
 import urllib.request
 import re
+from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from bs4 import BeautifulSoup
 
 try:
-    from src.data_processing import consolidar_dados_api, consolidar_dados_urbanos
-except ModuleNotFoundError:  
-    from data_processing import consolidar_dados_api, consolidar_dados_urbanos
+    from src.data_processing import (
+        REGIAO_POR_UF,
+        consolidar_dados_api,
+        consolidar_dados_urbanos,
+        contar_municipios_informantes,
+    )
+except ModuleNotFoundError:
+    from data_processing import (
+        REGIAO_POR_UF,
+        consolidar_dados_api,
+        consolidar_dados_urbanos,
+        contar_municipios_informantes,
+    )
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -37,6 +49,10 @@ ESTADO_POR_UF = {
     "RS": "Rio Grande do Sul", "RO": "Rondônia", "RR": "Roraima", "SC": "Santa Catarina",
     "SP": "São Paulo", "SE": "Sergipe", "TO": "Tocantins",
 }
+IBGE_MUNICIPIOS_URL = (
+    "https://servicodados.ibge.gov.br/api/v1/localidades/municipios?view=nivelado"
+)
+IBGE_MUNICIPIOS_PATH = PROJECT_ROOT / "data" / "ibge_municipios_por_uf.json"
 IBGE_POPULATION_URL = (
     "https://servicodados.ibge.gov.br/api/v3/agregados/1461/periodos/2010/"
     "variaveis/93?localidades=N3[all]"
@@ -152,6 +168,55 @@ def coletar_dados_ibge_populacao(url: str = IBGE_POPULATION_URL) -> Any:
     return _get_json(url)
 
 
+def coletar_municipios_ibge(url: str = IBGE_MUNICIPIOS_URL) -> dict[str, int]:
+    """Conta os municípios de cada UF na API de Localidades do IBGE."""
+
+    dados = _get_json(url)
+    if not isinstance(dados, list):
+        raise ValueError("A API do IBGE deveria retornar uma lista de municípios.")
+    contagem = Counter(
+        str(item.get("UF-sigla", "")).strip().upper()
+        for item in dados
+        if isinstance(item, dict)
+    )
+    contagem.pop("", None)
+    faltantes = sorted(set(REGIAO_POR_UF) - set(contagem))
+    if faltantes:
+        raise ValueError(f"Contagem do IBGE sem as UFs: {', '.join(faltantes)}.")
+    return {sigla: contagem[sigla] for sigla in sorted(REGIAO_POR_UF)}
+
+
+def salvar_municipios_ibge(
+    contagem: dict[str, int], path: Path = IBGE_MUNICIPIOS_PATH
+) -> Path:
+    """Grava a contagem do IBGE com fonte, URL e data de coleta em UTC."""
+
+    payload = {
+        "fonte": "IBGE Localidades",
+        "url": IBGE_MUNICIPIOS_URL,
+        "coletado_em": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "municipios_por_uf": contagem,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def carregar_municipios_ibge(path: Path = IBGE_MUNICIPIOS_PATH) -> dict[str, Any]:
+    """Carrega e valida o arquivo local com a contagem de municípios do IBGE."""
+
+    if not path.exists():
+        raise FileNotFoundError(f"Contagem do IBGE não encontrada: {path}")
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    contagem = payload.get("municipios_por_uf") if isinstance(payload, dict) else None
+    if not isinstance(contagem, dict) or not all(
+        isinstance(sigla, str) and isinstance(total, int) and not isinstance(total, bool) and total > 0
+        for sigla, total in contagem.items()
+    ):
+        raise ValueError("Arquivo do IBGE inválido: esperado 'municipios_por_uf' com inteiros positivos.")
+    return payload
+
+
 def coletar_dados_snis(url: str | None = None) -> Any:
     """Coleta dados do SNIS a partir de uma URL configurada pelo ambiente.
 
@@ -165,11 +230,17 @@ def coletar_dados_snis(url: str | None = None) -> Any:
     return _get_json(endpoint)
 
 
-def salvar_dados_processados(registros: list[dict[str, Any]], fontes: list[str]) -> Path:
+def salvar_dados_processados(
+    registros: list[dict[str, Any]],
+    fontes: list[str],
+    municipios_informantes: list[dict[str, Any]] | None = None,
+) -> Path:
     """Salva registros consolidados e metadados no cache local."""
 
     PROCESSED_PATH.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"fontes": fontes, "registros": registros}
+    payload: dict[str, Any] = {"fontes": fontes, "registros": registros}
+    if municipios_informantes is not None:
+        payload["municipios_informantes"] = municipios_informantes
     PROCESSED_PATH.write_text(
         json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -186,12 +257,14 @@ def ler_csv_municipal(path: Path = MUNICIPAL_CSV_PATH) -> list[dict[str, str]]:
 def processar_csv_local(path: Path = MUNICIPAL_CSV_PATH) -> Path:
     """Consolida o CSV urbano municipal e atualiza o cache do dashboard."""
 
-    registros = consolidar_dados_urbanos(ler_csv_municipal(path))
+    linhas = ler_csv_municipal(path)
+    registros = consolidar_dados_urbanos(linhas)
     if not registros:
         raise ValueError("O CSV não produziu registros urbanos consolidados.")
     return salvar_dados_processados(
         registros,
         ["SNIS municipal: br_mdr_snis_municipio_agua_esgoto.csv"],
+        contar_municipios_informantes(linhas),
     )
 
 
@@ -227,6 +300,8 @@ def processar_e_salvar_dados() -> Path:
 if __name__ == "__main__":
     if os.getenv("SCRAPE_MUNICIPIOS") == "1":
         print(salvar_municipios_web(coletar_municipios_wikipedia()))
+    elif os.getenv("IBGE_MUNICIPIOS") == "1":
+        print(salvar_municipios_ibge(coletar_municipios_ibge()))
     elif MUNICIPAL_CSV_PATH.exists():
         print(processar_csv_local())
     else:

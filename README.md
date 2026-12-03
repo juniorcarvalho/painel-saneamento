@@ -12,12 +12,22 @@ modelo local (Qwen3-0.6B). Nenhum deles altera o score de prioridade.
 | Caminho | Conteúdo |
 | --- | --- |
 | `app.py`, `pages/` | Painel Streamlit (6 páginas) |
-| `src/api.py` | API FastAPI (`/dados`, `/processar_texto`, `/agente`) |
+| `src/api.py` | API FastAPI (`/dados`, `/representatividade`, `/processar_texto`, `/agente`) |
 | `src/agent_*.py` | Agente: configuração, ferramentas, serviço e contratos |
 | `src/llm_*.py` | Resumo local com Qwen |
 | `src/data_*.py`, `src/api_data_access.py` | Coleta, agregação, score e dados complementares |
 | `tests/` | Testes sem rede, sem chave e sem download de modelos |
 | `docs/` | `project_charter.md`, `data_summary.md`, `agente.md`, `llm_local.md` |
+
+## Demonstração
+
+![Painel ESG](docs/img/painel-esg.png)
+
+*Painel ESG (captura de 03/12/2026): ciclo dos dados, KPIs de 2021, evolução nacional, Top 5 de prioridade e representatividade IBGE × SNIS. As recomendações com IA (Groq, `openai/gpt-oss-20b`) aparecem abaixo, ao clicar em "Gerar recomendações com IA"; os números vêm das ferramentas sobre o SNIS.*
+
+![Agente de decisão respondendo](docs/img/agente-resposta.png)
+
+*Agente de decisão (captura de 03/12/2026): "Quais UFs priorizar em 2021?" seguida de "E só no Nordeste?", que usa a memória da conversa, com "Como o agente chegou a isso" aberto nas duas respostas. Esta captura usou `MODEL_NAME=openai/gpt-oss-120b`; o padrão do projeto é `openai/gpt-oss-20b`. Os números vêm das ferramentas `ranking_prioridade` e `resumo_regional` sobre o SNIS.*
 
 ## Instalação local
 
@@ -53,12 +63,12 @@ baixa o PyTorch (CPU) e é demorada.
 
 ## Preparação dos dados
 
-Obtenha o CSV municipal do SNIS no
+O SNIS não é coletado automaticamente: o CSV municipal é baixado à mão no
 [Base dos Dados](https://basedosdados.org/dataset/2a543ad8-3cdb-4047-9498-efe7fb8ed697?table=df7cf198-4889-4baf-bb77-4e0e28eb90ca)
-e salve em `data/br_mdr_snis_municipio_agua_esgoto.csv`. Execute:
+e salvo em `data/br_mdr_snis_municipio_agua_esgoto.csv`. Execute:
 
 ```bash
-python src/data_access.py
+make data   # ou: python src/data_access.py
 ```
 
 O comando gera `data/processed/dados_saneamento.json`, com fontes e registros.
@@ -69,6 +79,12 @@ A API não inicia coleta nem processamento da fonte durante uma requisição.
 Se o cache oficial já estiver disponível, é possível iniciar os serviços
 diretamente. O CSV original só é necessário para gerar ou atualizar esse cache.
 Os arquivos de dados processados são locais e não são incluídos no Git.
+O cache também guarda `municipios_informantes`: quantos municípios de cada UF
+informaram ao SNIS os denominadores urbanos válidos em cada ano.
+
+A contagem de municípios por UF vem da API de Localidades do IBGE e já está
+versionada em `data/ibge_municipios_por_uf.json`. Para atualizá-la, execute
+`make ibge` (requer rede; a API e o painel só leem o arquivo local).
 
 A referência contextual de municípios inclui uma amostra em
 [`data/municipios_brasil_wikipedia_amostra.csv`](data/municipios_brasil_wikipedia_amostra.csv),
@@ -137,6 +153,7 @@ Outros comandos disponíveis:
 | `make web` | Iniciar somente o painel; requer API em execução |
 | `make data` | Regenerar o cache oficial a partir do CSV municipal local |
 | `make scrape` | Executar a coleta opcional da Wikipédia |
+| `make ibge` | Atualizar a contagem de municípios por UF (API IBGE Localidades) |
 | `make download-model` | Baixar o modelo local do resumo (Qwen3-0.6B) |
 | `make test` | Executar os testes (sem rede e sem chave) |
 
@@ -182,8 +199,9 @@ Streamlit, portanto deve ser alcançável a partir do ambiente onde ele executa.
 O menu lateral possui seis páginas:
 
 - **Painel ESG (inicial):** ciclo coleta → processamento → análise → IA, KPIs do
-  último ano, evolução nacional, Top 5 de prioridade e o botão "Gerar
-  recomendações com IA" (requer `GROQ_API_KEY`).
+  último ano, evolução nacional, Top 5 de prioridade, representatividade dos
+  dados (municípios que informaram ao SNIS ÷ municípios do IBGE, por UF) e o
+  botão "Gerar recomendações com IA" (requer `GROQ_API_KEY`).
 - **Exploração e ranking:** ano, região, origem, ordenação, métricas, gráfico
   identificado por UF, tabela e exportação dos registros filtrados.
 - **Agente de decisão (IA):** chat com memória por conversa, sugestões de
@@ -260,6 +278,18 @@ retorna somente os registros recém-importados no mesmo envelope do GET.
 | Cache oficial ausente no GET | 503 |
 | Arquivo inválido ou falha de leitura/escrita | 500 |
 
+```bash
+curl 'http://127.0.0.1:8000/representatividade?ano=2021'
+```
+
+`GET /representatividade` retorna `{"ano", "fonte_ibge", "coletado_em", "itens"}`;
+cada item tem `Sigla`, `Regiao`, `Municipios_Informantes`, `Municipios_IBGE` e
+`Representatividade` (%, limitada a 100). `ano` é opcional; o padrão é o
+último ano com informantes. Responde 404 quando o ano não tem informantes, 503
+quando o cache ou `data/ibge_municipios_por_uf.json` está ausente (ou o cache
+é anterior a esta versão; rode `make data` e `make ibge`) e 500 para arquivo
+inválido.
+
 Os endpoints `POST /processar_texto` e `POST /agente` (e `DELETE /agente/{thread_id}`)
 têm contratos próprios, descritos nas seções de IA abaixo e em `/docs`.
 
@@ -335,6 +365,12 @@ make test             # testes com modelos falsos, sem download
 .venv/bin/python scripts/verificar_llm.py --comparar  # opcional: comparação empírica offline dos dois candidatos
 ```
 
+Os pesos são carregados em `bfloat16` (~1,6 GB de RAM). Defina
+`SANEAMENTO_LLM_DTYPE=float32` para a precisão anterior (~2,7 GB, com pico de
+~4,1 GB ao carregar). Para uma VPS de 2 vCPUs e 4 GB, mantenha `bfloat16`,
+baixe só o modelo padrão (`make download-model`, sem `--todos`) e configure
+swap como margem. Medições em [`docs/llm_local.md`](docs/llm_local.md).
+
 ## Testes
 
 ```sh
@@ -342,7 +378,7 @@ make test
 ```
 
 Cobre ferramentas do agente (dados sintéticos), agente com modelo falso (passos,
-memória por `thread_id`, erros do provedor), rotas da API, cliente HTTP e páginas
+memória por `thread_id`, erros do provedor), representatividade IBGE × SNIS, rotas da API, cliente HTTP e páginas
 Streamlit. Não requer rede, `GROQ_API_KEY` nem download de modelos.
 
 # Uso de IA

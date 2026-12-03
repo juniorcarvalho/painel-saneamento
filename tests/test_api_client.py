@@ -87,3 +87,15 @@ def test_limpar_conversa_usa_delete(monkeypatch):
     monkeypatch.setattr(client, 'urlopen', abrir)
     assert client.limpar_conversa('thread-12345678') is None
     assert chamadas[0].method == 'DELETE' and chamadas[0].full_url.endswith('/agente/thread-12345678')
+
+
+def test_consultar_representatividade_caminho_e_filtros(monkeypatch):
+    chamadas = []
+    resposta = {'ano': 2021, 'fonte_ibge': 'IBGE Localidades', 'coletado_em': None, 'itens': []}
+    monkeypatch.setattr(client, '_requisicao', lambda *a, **k: chamadas.append((a, k)) or resposta)
+    assert client.consultar_representatividade(2021) == resposta
+    assert chamadas[0][0] == ('GET',)
+    assert chamadas[0][1] == {'filtros': {'ano': 2021}, 'caminho': '/representatividade'}
+    monkeypatch.setattr(client, '_requisicao', lambda *a, **k: {'itens': 'x'})
+    with pytest.raises(client.APIError):
+        client.consultar_representatividade()
