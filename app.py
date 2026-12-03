@@ -10,6 +10,7 @@ pagina = st.navigation([
     st.Page("pages/agente.py", title="Agente de decisão (IA)"),
     st.Page("pages/resumo.py", title="Resumo com IA local"),
     st.Page("pages/dados.py", title="Consulta e importação"),
+    st.Page("pages/coleta.py", title="Coleta web (IDH)"),
     st.Page("pages/metodologia.py", title="Metodologia e fontes"),
 ])
 pagina.run()

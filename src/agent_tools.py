@@ -12,6 +12,7 @@ from langchain_core.tools import BaseTool
 from pydantic import BaseModel, Field
 
 from src.api_data_access import montar_registros
+from src.data_access import carregar_idh_uf
 from src.data_processing import REGIAO_POR_UF, calcular_prioridade
 
 logger = logging.getLogger(__name__)
@@ -29,6 +30,23 @@ class ErroFerramenta(ValueError):
 def _oficiais() -> list[dict]:
     _, registros = montar_registros()
     return [item for item in registros if item.get("Origem") == "oficial"]
+
+
+def _idh_contexto() -> dict | None:
+    """IDH-M por UF coletado da Wikipédia, ou None se o arquivo não existir ou for inválido."""
+    try:
+        return carregar_idh_uf()
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        logger.warning("Arquivo de IDH inválido; as ferramentas seguem sem o IDH.")
+        return None
+
+
+def _com_idh(registro: dict, idh: dict | None) -> dict:
+    registro["idh"] = idh["idh_por_uf"].get(registro["sigla"]) if idh else None
+    registro["idh_ano"] = idh["ano_referencia"] if idh else None
+    return registro
 
 
 def _json(dados) -> str:
@@ -104,7 +122,7 @@ def ranking_prioridade(registros, ano=None, regiao=None, limite=5) -> dict:
     return {"ano": ano, "regiao": regiao, "ranking": [_registro(i) for i in lista[:limite]]}
 
 
-def indicadores_uf(registros, sigla, ano=None) -> dict:
+def indicadores_uf(registros, sigla, ano=None, idh=None) -> dict:
     sigla = _sigla(sigla)
     ano = _ano_padrao(registros, ano)
     lista = _do_ano(registros, ano)
@@ -114,7 +132,7 @@ def indicadores_uf(registros, sigla, ano=None) -> dict:
     registro["posicao_regional"] = next(p for p, i in enumerate(regional, 1) if i["Sigla"] == sigla)
     registro["ufs_na_regiao"] = len(regional)
     registro["ufs_no_ano"] = len(lista)
-    return registro
+    return _com_idh(registro, idh)
 
 
 def evolucao_uf(registros, sigla, ano_inicio=None, ano_fim=None) -> dict:
@@ -133,7 +151,7 @@ def evolucao_uf(registros, sigla, ano_inicio=None, ano_fim=None) -> dict:
     }
 
 
-def comparar_ufs(registros, siglas, ano=None) -> dict:
+def comparar_ufs(registros, siglas, ano=None, idh=None) -> dict:
     siglas = list(dict.fromkeys(_sigla(s) for s in siglas))
     if not 2 <= len(siglas) <= 5:
         raise ErroFerramenta("Informe de 2 a 5 UFs distintas.")
@@ -146,7 +164,7 @@ def comparar_ufs(registros, siglas, ano=None) -> dict:
         registro = _registro(_uf(lista, sigla, ano))
         registro["dif_agua_media_nacional_pp"] = round(registro["agua"] - media_agua, 2)
         registro["dif_esgoto_media_nacional_pp"] = round(registro["esgoto"] - media_esgoto, 2)
-        comparadas.append(registro)
+        comparadas.append(_com_idh(registro, idh))
     return {"ano": ano, "media_nacional_agua": round(media_agua, 2), "media_nacional_esgoto": round(media_esgoto, 2), "ufs": comparadas}
 
 
@@ -276,11 +294,14 @@ class IndicadoresInput(BaseModel):
 
 class IndicadoresTool(_Base):
     name: str = "indicadores_uf"
-    description: str = "Indicadores de uma UF em um ano, com posição no ranking nacional e regional."
+    description: str = (
+        "Indicadores de uma UF em um ano, com posição no ranking nacional e regional. "
+        "Inclui o IDH-M da UF (idh, idh_ano; Wikipédia) como contexto social: o IDH não entra no score."
+    )
     args_schema: Type[BaseModel] = IndicadoresInput
 
     def _executar(self, sigla, ano=None):
-        return indicadores_uf(_oficiais(), sigla, ano)
+        return indicadores_uf(_oficiais(), sigla, ano, _idh_contexto())
 
 
 class EvolucaoInput(BaseModel):
@@ -305,11 +326,14 @@ class CompararInput(BaseModel):
 
 class CompararTool(_Base):
     name: str = "comparar_ufs"
-    description: str = "Compara de 2 a 5 UFs lado a lado e a diferença para a média nacional."
+    description: str = (
+        "Compara de 2 a 5 UFs lado a lado e a diferença para a média nacional. "
+        "Cada UF traz o IDH-M (idh, idh_ano; Wikipédia) como contexto social: o IDH não entra no score."
+    )
     args_schema: Type[BaseModel] = CompararInput
 
     def _executar(self, siglas, ano=None):
-        return comparar_ufs(_oficiais(), siglas, ano)
+        return comparar_ufs(_oficiais(), siglas, ano, _idh_contexto())
 
 
 class ResumoRegionalInput(BaseModel):

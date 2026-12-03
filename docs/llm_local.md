@@ -10,12 +10,14 @@ apenas para carregar (pressionando swap no host de 7,6 GiB de RAM), contra
 extrapolar juízos subjetivos no ensaio empírico abaixo. BERT é um modelo
 encoder voltado a representação/classificação e não gera resumos diretamente.
 
-Revisões fixadas em `src/llm_config.py`:
-- `Qwen/Qwen3-0.6B`: `c1899de289a04d12100db370d81485cdf75e47ca` (`models/qwen3-0.6b`, padrão da API).
-- `Qwen/Qwen2.5-1.5B-Instruct`: `989aa7980e4cf806f80c7fef2b1adb7bc71aa306` (`models/qwen2.5-1.5b-instruct`, candidato alternativo para benchmark).
+Revisão fixada em `src/llm_config.py`: `Qwen/Qwen3-0.6B`
+`c1899de289a04d12100db370d81485cdf75e47ca` (`models/qwen3-0.6b`). O candidato
+`Qwen/Qwen2.5-1.5B-Instruct` (revisão `989aa7980e4cf806f80c7fef2b1adb7bc71aa306`)
+foi comparado no commit `9bfafe5` (21/11/2026) e saiu do código depois da
+escolha; as medições estão abaixo.
 
-O download explícito (`scripts/baixar_modelo.py`, com suporte a `--modelo` e
-`--todos`) grava um manifesto conferido no carregamento. A API
+O download explícito (`make download-model`, `scripts/baixar_modelo.py`) grava
+um manifesto conferido no carregamento. A API
 usa apenas arquivos locais, sem código remoto. Não há embeddings, RAG,
 treinamento nem persistência dos documentos. A proveniência é declarada,
 não verificada automaticamente.
@@ -38,8 +40,8 @@ A trava permanece adquirida até o término real, inclusive após timeout do cli
 ## Precisão e hospedagem (03/12/2026)
 
 Para hospedar a demonstração em uma VPS de 2 vCPUs e 4 GB de RAM, a API passou
-a carregar os pesos em `bfloat16` por padrão. A variável
-`SANEAMENTO_LLM_DTYPE=float32` restaura o comportamento anterior. Medição do
+a carregar os pesos sempre em `bfloat16`. A opção `float32` existiu até
+07/12/2026 e foi removida por não ter mais uso. Medição do
 `Qwen3-0.6B` neste host, com `torch.set_num_threads(2)`:
 
 | Precisão | RSS estável | Pico na carga | Resumo (amostragem, 256 tokens no máx.) |
@@ -52,23 +54,21 @@ palavra por palavra, para o primeiro texto de
 `tests/fixtures/textos_saneamento.json`, em ~5,4 s cada. Em `float32`, o pico
 de carga sozinho esgotaria uma VPS de 4 GB, já que API, Streamlit e sistema
 operacional dividem a memória. Em CPUs sem instruções nativas de bf16, a
-geração pode ficar mais lenta; nesse caso, compare com `float32` na própria
-máquina.
+geração pode ficar mais lenta.
 
 ## Verificações
 
-`make test`: 25 testes passaram. Cobrem contrato 200, validação,
+`make test` cobre, para o resumo: contrato 200, validação,
 503 de carga/ocupação, 422 por tokens, 504, 500, extração da continuação,
-saída vazia, liberação da trava, GET/POST de dados sem LLM, cliente, formulário
-e resolução do catálogo de modelos candidatos.
+saída vazia, liberação da trava, GET/POST de dados sem LLM, cliente, formulário,
+resolução do modelo, manifesto incompatível e carga em `bfloat16`.
 Os testes adicionais cobrem proveniência com título e origem, falta de memória do Python/PyTorch e
 do alocador de CPU, parada cooperativa, concorrência entre threads, persistência
 em arquivos temporários, caminhos/timeouts HTTP e mensagens de falha na interface.
 O AppTest confirma que reruns preservam o resultado sem regenerar.
 Há aviso de depreciação do transporte httpx pelo TestClient do FastAPI.
 
-`scripts/verificar_llm.py` (com `--modelo` ou `--comparar` em subprocessos isolados)
-executa três fixtures sintéticas autorais CC0 (`tests/fixtures/textos_saneamento.json`),
+`scripts/verificar_llm.py` executa três fixtures sintéticas autorais CC0 (`tests/fixtures/textos_saneamento.json`),
 sem alegar que representam documentos oficiais. Bloqueia conexões por socket
 antes do carregamento e registra latência e pico de RSS. Esse ensaio mede o
 processo de inferência isolado; a medição com API e Streamlit juntos e a
@@ -82,7 +82,7 @@ Latências dos casos 1, 2 e 3: **9,20 s**, **7,72 s** e **7,96 s**.
 
 ### Comparação empírica entre candidatos em 21/11/2026
 
-Executada com `.venv/bin/python scripts/verificar_llm.py --comparar` (mesmo prompt de sistema, seed 42, 4 threads, FP32 em CPU, nas três fixtures de `tests/fixtures/textos_saneamento.json`):
+Executada no commit `9bfafe5` com `.venv/bin/python scripts/verificar_llm.py --comparar` (opção removida depois; mesmo prompt de sistema, seed 42, 4 threads, FP32 em CPU, nas três fixtures de `tests/fixtures/textos_saneamento.json`):
 
 | Métrica | `Qwen/Qwen3-0.6B` | `Qwen/Qwen2.5-1.5B-Instruct` | Razão (1.5B / 0.6B) |
 | --- | --- | --- | --- |

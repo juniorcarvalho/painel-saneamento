@@ -1,6 +1,8 @@
 """API local de consulta e importação de indicadores consolidados."""
 
 import logging
+import math
+import threading
 import time
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
@@ -23,11 +25,25 @@ from src.llm_service import (
     TempoExcedido,
 )
 from src.api_data_access import adicionar_dados_complementares, carregar_dados_complementares, montar_registros
-from src.data_access import carregar_dados_processados, carregar_municipios_ibge
-from src.data_processing import calcular_representatividade, normalizar_registros
+from src.data_access import (
+    ESTADO_POR_UF,
+    ColetaNaoPermitida,
+    FalhaGravacao,
+    FonteIndisponivel,
+    FonteLimitada,
+    TempoColetaExcedido,
+    carregar_dados_processados,
+    carregar_idh_uf,
+    carregar_municipios_ibge,
+    coletar_idh_wikipedia,
+)
+from src.data_processing import REGIAO_POR_UF, calcular_representatividade, normalizar_registros
 
 logger = logging.getLogger(__name__)
 Regiao = Literal["Norte", "Nordeste", "Sudeste", "Sul", "Centro-Oeste"]
+INTERVALO_MINIMO_COLETA_S = 60.0
+_coleta_lock = threading.Lock()
+_ultima_coleta: float | None = None
 
 
 class RegistroEntrada(BaseModel):
@@ -74,6 +90,41 @@ class RepresentatividadeResposta(BaseModel):
     fonte_ibge: str
     coletado_em: str | None = None
     itens: list[RepresentatividadeItem]
+
+
+class EtapaColeta(BaseModel):
+    nome: str
+    status: Literal["ok", "erro"]
+    detalhe: str
+    ms: int
+
+
+class ColetaResposta(BaseModel):
+    etapas: list[EtapaColeta]
+    total_ufs: int
+    revid: int | None
+    ano_referencia: int
+    coletado_em: str
+    atribuicao: str
+
+
+class IdhItem(BaseModel):
+    Sigla: str
+    UF: str
+    Regiao: str
+    IDH: float
+
+
+class IdhResposta(BaseModel):
+    fonte: str
+    titulo: str | None = None
+    url_artigo: str | None = None
+    licenca: str
+    atribuicao: str
+    revid: int | None
+    ano_referencia: int
+    coletado_em: str | None = None
+    itens: list[IdhItem]
 
 
 @asynccontextmanager
@@ -172,6 +223,80 @@ def consultar_representatividade(ano: Annotated[int | None, Query(ge=1, le=9999)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         logger.exception("Falha ao ler dados de representatividade")
         raise HTTPException(500, "Não foi possível ler os arquivos de representatividade; verifique formato e permissões.") from exc
+
+
+@app.post(
+    "/coleta/idh",
+    response_model=ColetaResposta,
+    responses={
+        409: {"description": "Coleta em andamento"},
+        429: {"description": "Intervalo mínimo entre coletas ou limite da fonte"},
+        502: {"description": "Fonte indisponível, robots.txt restritivo ou HTML fora do esperado"},
+        504: {"description": "Fonte não respondeu no prazo"},
+        500: {"description": "Falha ao gravar o resultado"},
+    },
+)
+def coletar_idh():
+    """Coleta o IDH por UF na Wikipédia (API action=parse + Beautiful Soup) e grava o arquivo local."""
+    global _ultima_coleta
+    if not _coleta_lock.acquire(blocking=False):
+        raise HTTPException(409, "Coleta em andamento. Aguarde o término.")
+    try:
+        agora = time.monotonic()
+        if _ultima_coleta is not None and agora - _ultima_coleta < INTERVALO_MINIMO_COLETA_S:
+            restante = math.ceil(INTERVALO_MINIMO_COLETA_S - (agora - _ultima_coleta))
+            raise HTTPException(
+                429,
+                f"Aguarde {restante} s: o intervalo mínimo entre coletas é de {int(INTERVALO_MINIMO_COLETA_S)} s.",
+                headers={"Retry-After": str(restante)},
+            )
+        _ultima_coleta = agora
+        try:
+            return coletar_idh_wikipedia()
+        except FonteLimitada as exc:
+            espera = str(math.ceil(exc.retry_after))
+            raise HTTPException(429, f"{exc} Tente novamente em {espera} s.", headers={"Retry-After": espera}) from exc
+        except TempoColetaExcedido as exc:
+            raise HTTPException(504, str(exc)) from exc
+        except (ColetaNaoPermitida, FonteIndisponivel) as exc:
+            raise HTTPException(502, str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(502, f"A página mudou ou trouxe dados inválidos: {exc}") from exc
+        except FalhaGravacao as exc:
+            logger.exception("Falha ao gravar o IDH coletado")
+            raise HTTPException(500, str(exc)) from exc
+    finally:
+        _coleta_lock.release()
+
+
+@app.get(
+    "/contexto/idh",
+    response_model=IdhResposta,
+    responses={503: {"description": "IDH ainda não coletado"}, 500: {"description": "Arquivo inválido"}},
+)
+def consultar_idh():
+    """IDH-M por UF coletado da Wikipédia: contexto ESG que não entra no score."""
+    try:
+        payload = carregar_idh_uf()
+    except FileNotFoundError as exc:
+        raise HTTPException(503, "IDH ainda não coletado. Use a página Coleta web ou make idh.") from exc
+    except (OSError, ValueError) as exc:
+        logger.exception("Falha ao ler o IDH por UF")
+        raise HTTPException(500, "Não foi possível ler o arquivo de IDH; verifique formato e permissões.") from exc
+    return IdhResposta(
+        fonte=str(payload.get("fonte", "Wikipédia")),
+        titulo=payload.get("titulo"),
+        url_artigo=payload.get("url_artigo"),
+        licenca=str(payload.get("licenca", "CC BY-SA 4.0")),
+        atribuicao=str(payload.get("atribuicao", "")),
+        revid=payload.get("revid"),
+        ano_referencia=payload["ano_referencia"],
+        coletado_em=payload.get("coletado_em"),
+        itens=[
+            IdhItem(Sigla=sigla, UF=ESTADO_POR_UF[sigla], Regiao=REGIAO_POR_UF[sigla], IDH=valor)
+            for sigla, valor in sorted(payload["idh_por_uf"].items())
+        ],
+    )
 
 
 @app.post("/dados", status_code=201, response_model=DadosResposta, responses={500: {"description": "Falha de leitura ou gravação complementar"}})

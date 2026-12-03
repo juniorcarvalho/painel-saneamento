@@ -32,6 +32,14 @@ REGIAO_POR_UF = {
     **dict.fromkeys(("DF", "GO", "MS", "MT"), "Centro-Oeste"),
 }
 
+# Código IBGE da UF, igual à propriedade ``codarea`` da malha do IBGE.
+CODIGO_IBGE_POR_UF = {
+    "RO": "11", "AC": "12", "AM": "13", "RR": "14", "PA": "15", "AP": "16", "TO": "17",
+    "MA": "21", "PI": "22", "CE": "23", "RN": "24", "PB": "25", "PE": "26", "AL": "27",
+    "SE": "28", "BA": "29", "MG": "31", "ES": "32", "RJ": "33", "SP": "35", "PR": "41",
+    "SC": "42", "RS": "43", "MS": "50", "MT": "51", "GO": "52", "DF": "53",
+}
+
 
 def _to_float(value: Any) -> float:
     if isinstance(value, str):
@@ -162,57 +170,6 @@ def normalizar_registros(registros: list[dict[str, Any]]) -> list[dict[str, Any]
     return normalizados
 
 
-def consolidar_dados_api(
-    dados_snis: list[dict[str, Any]], dados_ibge: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    """Consolida respostas tabulares do SNIS e IBGE por sigla da UF.
-
-    O adaptador aceita os nomes oficiais ``IN055``/``IN056`` e aliases em
-    minúsculas para facilitar o uso com exportações JSON distintas.
-    """
-
-    populacao_por_sigla = {}
-    for item in dados_ibge:
-        sigla = str(item.get("Sigla", item.get("sigla", ""))).upper()
-        populacao = item.get("Populacao", item.get("populacao"))
-        if sigla and populacao is not None:
-            populacao_por_sigla[sigla] = _to_float(populacao)
-
-    consolidados = []
-    for item in dados_snis:
-        sigla = str(item.get("Sigla", item.get("sigla", ""))).upper()
-        agua = item.get("IN055", item.get("Atendimento_Agua"))
-        esgoto = item.get("IN056", item.get("Atendimento_Esgoto"))
-        if not sigla or agua is None or esgoto is None:
-            raise ValueError("Registro SNIS sem sigla, IN055 ou IN056.")
-
-        agua = _to_float(agua)
-        esgoto = _to_float(esgoto)
-        populacao = item.get("Populacao", item.get("populacao"))
-        if populacao is None:
-            populacao = populacao_por_sigla.get(sigla)
-        if populacao is None:
-            raise ValueError(f"População IBGE ausente para {sigla}.")
-        populacao = _to_float(populacao)
-        nome = item.get("UF", item.get("uf", sigla))
-        regiao = item.get("Regiao", item.get("regiao", "Não informada"))
-        sem_saneamento = item.get("Pop_Sem_Saneamento_Milhoes")
-        if sem_saneamento is None:
-            sem_saneamento = populacao * (1 - min(agua, esgoto) / 100) / 1_000_000
-
-        consolidados.append(
-            {
-                "UF": nome,
-                "Sigla": sigla,
-                "Regiao": regiao,
-                "Atendimento_Agua": agua,
-                "Atendimento_Esgoto": esgoto,
-                "Pop_Sem_Saneamento_Milhoes": sem_saneamento,
-            }
-        )
-    return normalizar_registros(consolidados)
-
-
 def calcular_prioridade(registros: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Calcula prioridade: 40% déficit de água e 60% déficit de esgoto.
 
@@ -295,3 +252,12 @@ def calcular_representatividade(
             }
         )
     return sorted(resultado, key=lambda item: item["Sigla"])
+
+
+def anexar_idh(registros: list[dict[str, Any]], idh_por_uf: dict[str, float]) -> list[dict[str, Any]]:
+    """Devolve cópias dos registros com ``IDH`` pela sigla (``None`` se ausente).
+
+    O IDH é variável de contexto: o ``Score_Prioridade`` não é alterado.
+    """
+
+    return [{**item, "IDH": idh_por_uf.get(item.get("Sigla"))} for item in registros]

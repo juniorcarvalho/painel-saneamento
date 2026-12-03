@@ -59,6 +59,20 @@ def consultar_representatividade(ano=None):
     return payload
 
 
+def coletar_idh():
+    payload = _requisicao("POST", caminho="/coleta/idh", timeout=60)
+    if not isinstance(payload, dict) or not isinstance(payload.get("etapas"), list) or not isinstance(payload.get("total_ufs"), int):
+        raise APIError("Resposta da coleta fora do contrato.")
+    return payload
+
+
+def consultar_idh():
+    payload = _requisicao("GET", caminho="/contexto/idh")
+    if not isinstance(payload, dict) or not isinstance(payload.get("itens"), list) or not isinstance(payload.get("ano_referencia"), int):
+        raise APIError("Resposta de IDH fora do contrato.")
+    return payload
+
+
 def enviar_dados(registros):
     return _validar_dados(_requisicao("POST", registros=registros))
 

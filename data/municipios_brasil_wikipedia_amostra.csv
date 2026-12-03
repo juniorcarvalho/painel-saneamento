@@ -1,53 +1,54 @@
-municipio,uf,estado
-Acrelândia,AC,Acre
-Assis Brasil,AC,Acre
-Anadia,AL,Alagoas
-Arapiraca,AL,Alagoas
-Alvarães,AM,Amazonas
-Amaturá,AM,Amazonas
-Amapá,AP,Amapá
-Calçoene,AP,Amapá
-Abaré,BA,Bahia
-Abaíra,BA,Bahia
-Abaiara,CE,Ceará
-Acarape,CE,Ceará
-Afonso Cláudio,ES,Espírito Santo
-Alegre,ES,Espírito Santo
-Abadia de Goiás,GO,Goiás
-Abadiânia,GO,Goiás
-Afonso Cunha,MA,Maranhão
-Alcântara,MA,Maranhão
-Abadia dos Dourados,MG,Minas Gerais
-Abaeté,MG,Minas Gerais
-Alcinópolis,MS,Mato Grosso do Sul
-Amambai,MS,Mato Grosso do Sul
-Acorizal,MT,Mato Grosso
-Alta Floresta,MT,Mato Grosso
-Abaetetuba,PA,Pará
-Abel Figueiredo,PA,Pará
-Aguiar,PB,Paraíba
-Alagoa Grande,PB,Paraíba
-Abreu e Lima,PE,Pernambuco
-Afogados da Ingazeira,PE,Pernambuco
-Acauã,PI,Piauí
-Agricolândia,PI,Piauí
-Abatiá,PR,Paraná
-Adrianópolis,PR,Paraná
-Angra dos Reis,RJ,Rio de Janeiro
-Aperibé,RJ,Rio de Janeiro
-Acari,RN,Rio Grande do Norte
-Afonso Bezerra,RN,Rio Grande do Norte
-Alta Floresta d'Oeste,RO,Rondônia
-Alto Alegre dos Parecis,RO,Rondônia
-Alto Alegre,RR,Roraima
-Amajari,RR,Roraima
-Aceguá,RS,Rio Grande do Sul
-Agudo,RS,Rio Grande do Sul
-Abdon Batista,SC,Santa Catarina
-Abelardo Luz,SC,Santa Catarina
-Amparo do São Francisco,SE,Sergipe
-Aquidabã,SE,Sergipe
-Adamantina,SP,São Paulo
-Adolfo,SP,São Paulo
-Abreulândia,TO,Tocantins
-Aguiarnópolis,TO,Tocantins
+municipio,uf,estado,observacao
+Acrelândia,AC,Acre,
+Assis Brasil,AC,Acre,
+Anadia,AL,Alagoas,
+Arapiraca,AL,Alagoas,
+Alvarães,AM,Amazonas,
+Amaturá,AM,Amazonas,
+Amapá,AP,Amapá,
+Calçoene,AP,Amapá,
+Abaré,BA,Bahia,
+Abaíra,BA,Bahia,
+Abaiara,CE,Ceará,
+Acarape,CE,Ceará,
+Brasília,DF,Distrito Federal,ajuste documentado: Brasília/DF ausente nas tabelas da fonte
+Afonso Cláudio,ES,Espírito Santo,
+Alegre,ES,Espírito Santo,
+Abadia de Goiás,GO,Goiás,
+Abadiânia,GO,Goiás,
+Afonso Cunha,MA,Maranhão,
+Alcântara,MA,Maranhão,
+Abadia dos Dourados,MG,Minas Gerais,
+Abaeté,MG,Minas Gerais,
+Alcinópolis,MS,Mato Grosso do Sul,
+Amambai,MS,Mato Grosso do Sul,
+Acorizal,MT,Mato Grosso,
+Alta Floresta,MT,Mato Grosso,
+Abaetetuba,PA,Pará,
+Abel Figueiredo,PA,Pará,
+Aguiar,PB,Paraíba,
+Alagoa Grande,PB,Paraíba,
+Abreu e Lima,PE,Pernambuco,
+Afogados da Ingazeira,PE,Pernambuco,
+Acauã,PI,Piauí,
+Agricolândia,PI,Piauí,
+Abatiá,PR,Paraná,
+Adrianópolis,PR,Paraná,
+Angra dos Reis,RJ,Rio de Janeiro,
+Aperibé,RJ,Rio de Janeiro,
+Acari,RN,Rio Grande do Norte,
+Afonso Bezerra,RN,Rio Grande do Norte,
+Alta Floresta d'Oeste,RO,Rondônia,
+Alto Alegre dos Parecis,RO,Rondônia,
+Alto Alegre,RR,Roraima,
+Amajari,RR,Roraima,
+Aceguá,RS,Rio Grande do Sul,
+Agudo,RS,Rio Grande do Sul,
+Abdon Batista,SC,Santa Catarina,
+Abelardo Luz,SC,Santa Catarina,
+Amparo do São Francisco,SE,Sergipe,
+Aquidabã,SE,Sergipe,
+Adamantina,SP,São Paulo,
+Adolfo,SP,São Paulo,
+Abreulândia,TO,Tocantins,
+Aguiarnópolis,TO,Tocantins,

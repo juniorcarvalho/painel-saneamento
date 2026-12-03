@@ -3,6 +3,7 @@
 import streamlit as st
 
 from src.api_client import APIError, processar_texto
+from src.graficos import frequencias_palavras, nuvem_palavras
 
 st.header("Resumo com IA local")
 st.info(
@@ -38,3 +39,9 @@ if "resumo_local" in st.session_state:
     st.caption(f"{resposta.modelo} | {resposta.tempo_processamento_ms} ms")
     with st.expander("Texto original"):
         st.text(resposta.texto_processado)
+    with st.expander("Palavras mais frequentes do texto"):
+        palavras = frequencias_palavras([resposta.texto_processado])
+        if len(palavras) < 5:
+            st.info("Texto com poucas palavras para formar uma nuvem.")
+        else:
+            st.image(nuvem_palavras(palavras), width="stretch")

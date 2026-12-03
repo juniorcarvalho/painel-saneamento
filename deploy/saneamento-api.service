@@ -1,0 +1,16 @@
+# API FastAPI servida pelo Granian (ASGI). Um único worker: a memória do agente,
+# a trava do resumo e o modelo local ficam no processo.
+[Unit]
+Description=Saneamento em Foco - API (Granian)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=debian
+WorkingDirectory=/home/debian/painel-saneamento
+ExecStart=/home/debian/painel-saneamento/.venv/bin/granian --interface asgi --host 127.0.0.1 --port 8000 --workers 1 src.api:app
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

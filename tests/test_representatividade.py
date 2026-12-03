@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from streamlit.testing.v1 import AppTest
 
-from src import api, api_client, data_access, ui_helpers
+from src import api, api_client, data_access
 from src.data_access import (
     carregar_dados_processados,
     carregar_municipios_ibge,
@@ -157,7 +157,7 @@ def registros_oficiais():
 
 def test_painel_exibe_representatividade(monkeypatch):
     registros = registros_oficiais()
-    monkeypatch.setattr(ui_helpers, "consultar_dados", lambda ano=None, regiao=None: {"fontes": ["SNIS"], "registros": registros})
+    monkeypatch.setattr(api_client, "consultar_dados", lambda ano=None, regiao=None: {"fontes": ["SNIS"], "registros": registros})
     chamadas = []
     resposta = {
         "ano": 2021,
@@ -174,7 +174,7 @@ def test_painel_exibe_representatividade(monkeypatch):
 
 def test_painel_sem_representatividade_nao_para(monkeypatch):
     registros = registros_oficiais()
-    monkeypatch.setattr(ui_helpers, "consultar_dados", lambda ano=None, regiao=None: {"fontes": ["SNIS"], "registros": registros})
+    monkeypatch.setattr(api_client, "consultar_dados", lambda ano=None, regiao=None: {"fontes": ["SNIS"], "registros": registros})
 
     def falhar(ano=None):
         raise api_client.APIError("API retornou HTTP 503: ausente", status=503)

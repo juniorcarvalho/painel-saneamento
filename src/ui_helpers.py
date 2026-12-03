@@ -1,4 +1,4 @@
-"""Leitura da API e conversão de CSV compartilhadas pelas páginas."""
+"""Leitura da API com cache, conversão de CSV e estado compartilhados pelas páginas."""
 
 import csv
 import io
@@ -6,21 +6,68 @@ import json
 
 import streamlit as st
 
-from src.api_client import consultar_dados
-from src.data_access import carregar_municipios_web
+from src import api_client
+from src.data_access import PROJECT_ROOT, carregar_municipios_web
 from src.data_processing import REQUIRED_FIELDS, URBAN_CSV_FIELDS, consolidar_dados_urbanos, normalizar_registros
 
 CONTRACT_FIELDS = ("Ano", "UF", "Sigla", "Regiao", "Atendimento_Agua", "Atendimento_Esgoto", "Pop_Sem_Saneamento_Milhoes")
+GEOJSON_UF_PATH = PROJECT_ROOT / "data" / "br_uf.geojson"
+TTL_DADOS_S = 300
+TTL_REFERENCIA_S = 3600
 
 
+# As funções chamam ``api_client.*`` pelo módulo (e não por nome importado) para
+# que os testes possam substituí-las. Exceções como ``APIError`` não são cacheadas.
+@st.cache_data(ttl=TTL_DADOS_S, show_spinner="Carregando dados…")
 def carregar_registros(ano=None, regiao=None):
-    payload = consultar_dados(ano, regiao)
+    payload = api_client.consultar_dados(ano, regiao)
     return payload["registros"], payload["fontes"]
 
 
-@st.cache_data
+@st.cache_data(ttl=TTL_DADOS_S, show_spinner=False)
+def consultar_representatividade_cache(ano=None):
+    return api_client.consultar_representatividade(ano)
+
+
+@st.cache_data(ttl=TTL_REFERENCIA_S, show_spinner=False)
+def consultar_idh_cache():
+    return api_client.consultar_idh()
+
+
+@st.cache_resource
+def carregar_geojson_uf():
+    """Malha das UFs (IBGE), lida uma vez por processo."""
+    return json.loads(GEOJSON_UF_PATH.read_text(encoding="utf-8"))
+
+
+@st.cache_data(ttl=TTL_REFERENCIA_S)
 def carregar_referencia_municipios():
     return carregar_municipios_web()
+
+
+def invalidar_cache_dados():
+    """Limpa os dados vindos da API após importação ou coleta."""
+    carregar_registros.clear()
+    consultar_representatividade_cache.clear()
+    consultar_idh_cache.clear()
+
+
+def valor_salvo(chave_estado, campo, opcoes, padrao=None):
+    """Índice do valor salvo em ``st.session_state[chave_estado][campo]`` nas opções.
+
+    O Streamlit descarta o estado dos widgets de páginas não exibidas; os filtros
+    ficam num dicionário próprio (chave-espelho) e voltam como valor inicial.
+    Se o valor salvo não existir mais nas opções, usa o padrão.
+    """
+    salvo = st.session_state.get(chave_estado, {}).get(campo, padrao)
+    opcoes = list(opcoes)
+    if salvo in opcoes:
+        return opcoes.index(salvo)
+    return opcoes.index(padrao) if padrao in opcoes else 0
+
+
+def salvar_valor(chave_estado, campo, valor):
+    st.session_state.setdefault(chave_estado, {})[campo] = valor
 
 
 def ler_upload(uploaded_file):

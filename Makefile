@@ -4,12 +4,18 @@ PYTHON ?= python3
 VENV ?= .venv
 ENV_PYTHON := $(VENV)/bin/python
 DEPENDENCIES := $(VENV)/.requirements-installed
+DEV_DEPENDENCIES := $(VENV)/.requirements-dev-installed
 API_HOST ?= 127.0.0.1
 API_PORT ?= 8000
 WEB_HOST ?= 127.0.0.1
 WEB_PORT ?= 8501
+VPS_HOST ?= vps-saneamento
+VPS_DIR ?= painel-saneamento
+RSYNC_EXCLUDES := --exclude=.git/ --exclude=.venv/ --exclude=.env --exclude=.env.local \
+	--exclude=models/ --exclude=data/raw/ --exclude=data/processed/ --exclude=__pycache__/ \
+	--exclude=.pytest_cache/ --exclude=.claude/ --exclude=entrega-pdf/
 
-.PHONY: help setup dev up api web prepare-data data scrape ibge
+.PHONY: help setup dev up api web prepare-data data scrape ibge idh
 
 help:
 	@echo "make dev    Prepara o ambiente e inicia API + Streamlit (Ctrl+C encerra ambos)"
@@ -19,7 +25,12 @@ help:
 	@echo "make data   Regenera o cache oficial a partir do CSV municipal local"
 	@echo "make scrape Coleta a referência completa de municípios na Wikipédia"
 	@echo "make ibge   Atualiza a contagem de municípios por UF (API IBGE Localidades)"
-	@echo "Configuração: make dev API_PORT=8001 WEB_PORT=8502"
+	@echo "make idh    Coleta o IDH-M por UF na Wikipédia (API action=parse + Beautiful Soup)"
+	@echo "make download-model Baixa o modelo local do resumo (Qwen3-0.6B)"
+	@echo "make test   Instala as dependências de teste e roda os testes (sem rede e sem chave)"
+	@echo "make deploy-diff Mostra o que o deploy enviaria para a VPS (sem alterar nada)"
+	@echo "make deploy Roda os testes, envia o código para a VPS e reinicia os serviços"
+	@echo "Configuração: make dev API_PORT=8001 WEB_PORT=8502 | make deploy VPS_HOST=outro-host"
 
 $(ENV_PYTHON):
 	$(PYTHON) -m venv "$(VENV)"
@@ -27,6 +38,10 @@ $(ENV_PYTHON):
 $(DEPENDENCIES): requirements.txt $(ENV_PYTHON)
 	"$(ENV_PYTHON)" -m pip install --no-cache-dir -r requirements.txt
 	@touch "$(DEPENDENCIES)"
+
+$(DEV_DEPENDENCIES): requirements-dev.txt $(DEPENDENCIES)
+	"$(ENV_PYTHON)" -m pip install --no-cache-dir -r requirements-dev.txt
+	@touch "$(DEV_DEPENDENCIES)"
 
 setup: $(DEPENDENCIES)
 
@@ -59,9 +74,23 @@ scrape: setup
 ibge: setup
 	IBGE_MUNICIPIOS=1 "$(ENV_PYTHON)" src/data_access.py
 
+idh: setup
+	IDH_WIKIPEDIA=1 "$(ENV_PYTHON)" src/data_access.py
+
 .PHONY: download-model test
 download-model: setup
 	"$(ENV_PYTHON)" scripts/baixar_modelo.py
 
-test: setup
+test: $(DEV_DEPENDENCIES)
 	"$(ENV_PYTHON)" -m pytest -q
+
+.PHONY: deploy deploy-diff
+deploy-diff:
+	rsync -avzn --delete $(RSYNC_EXCLUDES) ./ "$(VPS_HOST):$(VPS_DIR)/"
+
+deploy: test
+	rsync -az --delete $(RSYNC_EXCLUDES) ./ "$(VPS_HOST):$(VPS_DIR)/"
+	ssh "$(VPS_HOST)" 'set -e; cd "$(VPS_DIR)" && make setup && make data && make download-model \
+		&& sudo cp deploy/saneamento-*.service /etc/systemd/system/ \
+		&& sudo systemctl daemon-reload && sudo systemctl restart saneamento-api saneamento-web \
+		&& sleep 3 && systemctl is-active saneamento-api saneamento-web'

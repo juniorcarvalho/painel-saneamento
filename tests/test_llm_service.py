@@ -5,7 +5,7 @@ from threading import Event
 import pytest
 import torch
 from src import llm_service
-from src.llm_config import CANDIDATO_MODELO, CANDIDATO_REVISAO, MODELO, REVISAO, resolver_modelo
+from src.llm_config import MODELO, REVISAO, resolver_modelo
 from src.llm_service import ServicoResumoLocal, EntradaLonga, TempoExcedido, Ocupado
 
 class Tokenizer:
@@ -88,41 +88,29 @@ def test_concorrencia_mantem_trava_ate_terminar():
     assert not s.lock.locked()
 
 
-def test_catalogo_e_resolucao_de_modelos(monkeypatch, tmp_path):
+def test_resolucao_do_modelo_e_manifesto(monkeypatch, tmp_path):
+    monkeypatch.delenv('SANEAMENTO_LLM_PATH', raising=False)
     m, r, p = resolver_modelo()
     assert (m, r) == (MODELO, REVISAO)
     assert p.name == 'qwen3-0.6b'
 
-    m2, r2, p2 = resolver_modelo(CANDIDATO_MODELO)
-    assert (m2, r2) == (CANDIDATO_MODELO, CANDIDATO_REVISAO)
-    assert p2.name == 'qwen2.5-1.5b-instruct'
+    monkeypatch.setenv('SANEAMENTO_LLM_PATH', str(tmp_path))
+    assert resolver_modelo()[2] == tmp_path
 
-    s = ServicoResumoLocal(modelo=CANDIDATO_MODELO, path=tmp_path)
-    assert s.modelo == CANDIDATO_MODELO
-    assert s.revisao == CANDIDATO_REVISAO
-    assert s.path == tmp_path
+    s = ServicoResumoLocal(path=tmp_path)
+    assert (s.modelo, s.revisao, s.path) == (MODELO, REVISAO, tmp_path)
     (tmp_path / 'manifesto.json').write_text('{"modelo": "outro", "revisao": "123"}')
     with pytest.raises(ValueError, match='Manifesto incompatível'):
         s.carregar()
 
-    with pytest.raises(ValueError, match='Modelo não suportado'):
-        resolver_modelo('Modelo/Inexistente')
 
-
-def test_tipo_numerico_padrao_e_configuravel(monkeypatch, tmp_path):
-    monkeypatch.delenv('SANEAMENTO_LLM_DTYPE', raising=False)
-    assert ServicoResumoLocal().dtype == torch.bfloat16
-    monkeypatch.setenv('SANEAMENTO_LLM_DTYPE', 'Float32')
+def test_pesos_carregados_em_bfloat16(monkeypatch, tmp_path):
     servico = ServicoResumoLocal(path=tmp_path)
-    assert servico.dtype == torch.float32
+    assert servico.dtype == torch.bfloat16
 
     chamadas = []
     (tmp_path / 'manifesto.json').write_text(json.dumps({'modelo': servico.modelo, 'revisao': servico.revisao}))
     monkeypatch.setattr(llm_service.AutoTokenizer, 'from_pretrained', lambda *a, **k: Tokenizer())
     monkeypatch.setattr(llm_service.AutoModelForCausalLM, 'from_pretrained', lambda *a, **k: chamadas.append(k) or torch.nn.Linear(1, 1))
     servico.carregar()
-    assert chamadas[0]['dtype'] == torch.float32
-
-    monkeypatch.setenv('SANEAMENTO_LLM_DTYPE', 'float16')
-    with pytest.raises(ValueError, match='SANEAMENTO_LLM_DTYPE'):
-        ServicoResumoLocal()
+    assert chamadas[0]['dtype'] == torch.bfloat16

@@ -1,6 +1,6 @@
 from streamlit.testing.v1 import AppTest
 
-from src import api_client, ui_helpers
+from src import api_client
 from src.agent_schemas import PassoSaida, RespostaAgenteSaida
 from src.data_access import carregar_dados_processados
 from src.data_processing import calcular_prioridade
@@ -44,7 +44,7 @@ def test_painel_kpis_e_recomendacao_em_cache(monkeypatch):
     for item in registros:
         item["Origem"] = "oficial"
 
-    monkeypatch.setattr(ui_helpers, "consultar_dados", lambda ano=None, regiao=None: {"fontes": ["SNIS"], "registros": registros})
+    monkeypatch.setattr(api_client, "consultar_dados", lambda ano=None, regiao=None: {"fontes": ["SNIS"], "registros": registros})
     chamadas = []
     monkeypatch.setattr(api_client, "perguntar_agente", lambda m, t: chamadas.append(m) or resposta())
     app = AppTest.from_file("app.py", default_timeout=20).run()

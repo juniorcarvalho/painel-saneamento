@@ -1,0 +1,16 @@
+# Painel Streamlit, exposto só em 127.0.0.1; o acesso público passa pelo Cloudflare Tunnel.
+[Unit]
+Description=Saneamento em Foco - painel Streamlit
+After=saneamento-api.service
+Wants=saneamento-api.service
+
+[Service]
+User=debian
+WorkingDirectory=/home/debian/painel-saneamento
+Environment=SANEAMENTO_API_URL=http://127.0.0.1:8000
+ExecStart=/home/debian/painel-saneamento/.venv/bin/python -m streamlit run app.py --server.address 127.0.0.1 --server.port 8501 --server.headless true --browser.gatherUsageStats false
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
