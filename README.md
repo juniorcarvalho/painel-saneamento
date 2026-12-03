@@ -240,6 +240,37 @@ O cache oficial ainda precisa ser preparado conforme a seção de dados. Se
 um serviço não estiver em execução, use os comandos dos terminais acima no
 ambiente do container, evitando iniciar outra instância na mesma porta.
 
+## Hospedagem (VPS de demonstração)
+
+O painel público fica em <https://painel.tisolutio.com.br>, numa VPS Debian 13
+com 2 vCPUs, 4 GB de RAM e 2 GB de swap.
+
+- **API:** [Granian](https://github.com/emmett-framework/granian) (ASGI) com
+  **um worker** em `127.0.0.1:8000`, porque a memória do agente, a trava do
+  resumo e o modelo local ficam no processo. O `make dev` local continua usando
+  Uvicorn com recarga automática.
+- **Painel:** Streamlit em `127.0.0.1:8501`.
+- **Acesso público:** Cloudflare Tunnel (`cloudflared`), que liga
+  `painel.tisolutio.com.br` ao Streamlit sem abrir portas na VPS. O HTTPS fica
+  com a Cloudflare, e a API não é exposta.
+- **Controle de acesso:** Cloudflare Access na frente do domínio. Só e-mails
+  autorizados entram, com um código de uso único enviado ao e-mail; a sessão
+  dura 24 h. Isso também protege a cota da Groq usada pelo agente.
+- **Serviços:** `deploy/saneamento-api.service` e
+  `deploy/saneamento-web.service` (systemd, reinício automático e início no boot).
+
+Atualização na VPS, depois de copiar o código para `~/painel-saneamento`:
+
+```bash
+make setup && make data && make download-model
+sudo cp deploy/saneamento-*.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl restart saneamento-api saneamento-web
+```
+
+O agente exige `GROQ_API_KEY` no `.env` da VPS. Sem ela, o painel funciona e
+`POST /agente` responde 503. Medido na VPS: resumo local em ~8 s, com
+~1,6 GB de RAM no pico (bf16).
+
 ## Contrato da API
 
 Documentação interativa em `http://127.0.0.1:8000/docs`, alternativa em `/redoc`
